@@ -57,6 +57,7 @@ resource "leostream_basic_pool" "pool_1" {
 - `name` (String) Name of the pool.
 - `notes` (String) Notes for the pool.
 - `pool_definition` (Attributes) Pool definition (see [below for nested schema](#nestedatt--pool_definition))
+- `pool_domain` (Attributes) Container for parameters related to joining provisioned desktops to an Active Directory domain. (see [below for nested schema](#nestedatt--pool_domain))
 - `provision` (Attributes) Container for parameters related to Provisioning.
 				Provisioning parameters depends on what Centers are defined in the Connection Broker and which sets of values in every Center type (e.g. Azure, AWS, etc.) are defined. (see [below for nested schema](#nestedatt--provision))
 - `running_desktops_threshold` (Number) Running and available desktops in the pool.
@@ -66,6 +67,10 @@ resource "leostream_basic_pool" "pool_1" {
 
 Optional:
 
+- `adhoc_vc_clusters` (List of Number) List of vSphere cluster IDs defining this pool (restrict_by is 'L').
+- `adhoc_vc_hosts` (List of Number) List of vSphere host IDs defining this pool (restrict_by is 'E').
+- `adhoc_vc_resource_pools` (List of Number) List of vSphere resource pool IDs defining this pool (restrict_by is 'V').
+- `adhoc_vms` (List of Number) List of desktop IDs selected from the parent pool (restrict_by is 'H').
 - `attributes` (Attributes List) Array container for Pool attributes (restrict_by is 'A') or for LDAP attributes (restrict_by is 'Z', requires Active Directory Centers). (see [below for nested schema](#nestedatt--pool_definition--attributes))
 - `never_rogue` (Number) 0 or 1: A boolean field indicating if desktops in this pool treat any user as the assigned user
 - `parent_pool_id` (Number) ID of the parent pool
@@ -76,6 +81,11 @@ Optional:
 						A = by attribute (default)
 - `server_ids` (List of Number) List of tag IDs defining this pool
 - `use_vmotion` (Number) 0 or 1: A boolean field indicating whether VMs of this pool will vMotion to new host
+- `vm_server_distribution` (Number) 0 or 1: A boolean field indicating if desktops are distributed evenly across servers.
+- `vm_tags` (List of String) List of tags defining this pool (restrict_by is 'T').
+- `vm_tags_join` (String) A or O: How do the tags get joined:
+			A = And
+			O = Or
 
 <a id="nestedatt--pool_definition--attributes"></a>
 ### Nested Schema for `pool_definition.attributes`
@@ -122,6 +132,19 @@ Optional:
 
 
 
+<a id="nestedatt--pool_domain"></a>
+### Nested Schema for `pool_domain`
+
+Optional:
+
+- `domain_join` (Number) 0 or 1: Join newly-provisioned desktops to a domain.
+- `domain_join_hostname_as_vm_name` (Number) 0 or 1: Use the VM name as the hostname of the desktop.
+- `domain_join_ou` (String) Organizational unit to place the desktops in.
+- `domain_join_remove_on_delete` (Number) 0 or 1: Remove the computer object from the domain when the desktop is deleted.
+- `join_ad_groups` (List of String) Distinguished names of the Active Directory groups the desktops are added to.
+- `remote_authentication_id` (Number) ID of the authentication server used to join the domain.
+
+
 <a id="nestedatt--provision"></a>
 ### Nested Schema for `provision`
 
@@ -141,6 +164,18 @@ Optional:
 - `provision_vm_id` (Number) The ID of the server which will do the provisioning, or 0 if URL notification only
 - `provision_vm_name` (String) The name of the VM to be provisioned.
 - `provision_vm_name_next_value` (Number) The next value for sequential VM names
+- `time_limits` (Attributes List) Time-based provisioning limits, overriding provision_threshold and provision_max during the given time window. (see [below for nested schema](#nestedatt--provision--time_limits))
+
+<a id="nestedatt--provision--time_limits"></a>
+### Nested Schema for `provision.time_limits`
+
+Required:
+
+- `provision_time_day` (Number) Day of the week the time window applies to, as used by the Leostream API.
+- `provision_time_max_size` (Number) Maximum pool size during the window.
+- `provision_time_start` (String) Start time of the window, e.g. 08:00.
+- `provision_time_stop` (String) Stop time of the window, e.g. 18:00.
+- `provision_time_threshold` (Number) Minimum number of available desktops during the window before provisioning is triggered.
 
 ## Import
 

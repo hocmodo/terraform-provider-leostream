@@ -338,6 +338,8 @@ func (r *basicPoolResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 		},
 	}
+
+	addSharedPoolSchema(&resp.Schema)
 }
 
 // Configure adds the provider configured client to the resource.
@@ -407,8 +409,8 @@ func (r *basicPoolResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	// // use common model for state
-	var newState basicPoolResourceModel
+	// use common model for state, starting from the current state so optional-only attributes keep being read back
+	newState := state
 	// use common Read function
 	newState.Read(ctx, *r.client, &resp.Diagnostics, "resource", state.ID.ValueString())
 	if diags.HasError() {
