@@ -537,6 +537,17 @@ func (r *awsPoolResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 		},
 	}
+
+	addSharedPoolSchema(&resp.Schema)
+
+	// Add the AWS center attributes that are not configured by default
+	provision := resp.Schema.Attributes["provision"].(schema.SingleNestedAttribute)
+	center := provision.Attributes["center"].(schema.SingleNestedAttribute)
+	center.Attributes["aws_t2_unlimited"] = schema.Int64Attribute{
+		Description: "0 or 1: Launch burstable (T2/T3) instances with unlimited CPU credits.",
+		Optional:    true,
+	}
+	center.Attributes["provisioning_actions"] = provisioningActionsSchema()
 }
 
 // Configure adds the provider configured client to the resource.
@@ -624,8 +635,8 @@ func (r *awsPoolResource) Read(ctx context.Context, req resource.ReadRequest, re
 		return
 	}
 
-	// // use common model for state
-	var newState awsPoolResourceModel
+	// use common model for state, starting from the current state so optional-only attributes keep being read back
+	newState := state
 	// use common Read function
 	newState.Read(ctx, *r.client, &resp.Diagnostics, "resource", state.ID.ValueString())
 	if diags.HasError() {

@@ -23,6 +23,7 @@ type basicPoolResourceModel struct {
 	Running_desktops_threshold types.Int64  `tfsdk:"running_desktops_threshold"`
 	Pool_definition            types.Object `tfsdk:"pool_definition"`
 	Provision                  types.Object `tfsdk:"provision"`
+	Pool_domain                types.Object `tfsdk:"pool_domain"`
 }
 
 // poolDefinitionModel maps filtering schema data
@@ -34,11 +35,43 @@ type basicPoolDefinitionModel struct {
 	Use_vmotion         types.Int64  `tfsdk:"use_vmotion"`
 	Parent_pool_id      types.Int64  `tfsdk:"parent_pool_id"`
 	Attributes          types.List   `tfsdk:"attributes"`
+
+	Vm_tags                 types.List   `tfsdk:"vm_tags"`
+	Vm_tags_join            types.String `tfsdk:"vm_tags_join"`
+	Adhoc_vms               types.List   `tfsdk:"adhoc_vms"`
+	Adhoc_vc_hosts          types.List   `tfsdk:"adhoc_vc_hosts"`
+	Adhoc_vc_clusters       types.List   `tfsdk:"adhoc_vc_clusters"`
+	Adhoc_vc_resource_pools types.List   `tfsdk:"adhoc_vc_resource_pools"`
+	Vm_server_distribution  types.Int64  `tfsdk:"vm_server_distribution"`
+}
+
+// shared - return the attributes shared by all pool types
+func (o basicPoolDefinitionModel) shared() poolDefinitionSharedModel {
+	return poolDefinitionSharedModel{
+		Vm_tags:                 o.Vm_tags,
+		Vm_tags_join:            o.Vm_tags_join,
+		Adhoc_vms:               o.Adhoc_vms,
+		Adhoc_vc_hosts:          o.Adhoc_vc_hosts,
+		Adhoc_vc_clusters:       o.Adhoc_vc_clusters,
+		Adhoc_vc_resource_pools: o.Adhoc_vc_resource_pools,
+		Vm_server_distribution:  o.Vm_server_distribution,
+	}
+}
+
+// setShared - set the attributes shared by all pool types
+func (o *basicPoolDefinitionModel) setShared(s poolDefinitionSharedModel) {
+	o.Vm_tags = s.Vm_tags
+	o.Vm_tags_join = s.Vm_tags_join
+	o.Adhoc_vms = s.Adhoc_vms
+	o.Adhoc_vc_hosts = s.Adhoc_vc_hosts
+	o.Adhoc_vc_clusters = s.Adhoc_vc_clusters
+	o.Adhoc_vc_resource_pools = s.Adhoc_vc_resource_pools
+	o.Vm_server_distribution = s.Vm_server_distribution
 }
 
 // attrTypes - return attribute types for this model
 func (o basicPoolDefinitionModel) attrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
+	return mergeAttrs(poolDefinitionSharedAttrTypes(), map[string]attr.Type{
 		"restrict_by":         types.StringType,
 		"pool_attribute_join": types.StringType,
 		"server_ids":          types.ListType{ElemType: types.Int64Type},
@@ -46,14 +79,14 @@ func (o basicPoolDefinitionModel) attrTypes() map[string]attr.Type {
 		"use_vmotion":         types.Int64Type,
 		"parent_pool_id":      types.Int64Type,
 		"attributes":          types.ListType{ElemType: types.ObjectType{AttrTypes: basicAttributesModel{}.attrTypes()}},
-	}
+	})
 }
 
 // defaultObject - return default object for this model
 func (o basicPoolDefinitionModel) defaultObject() map[string]attr.Value {
 	bootstrap_serverids := convertToAttrInt64(CONFIG_POOL_SERVERIDS)
 
-	return map[string]attr.Value{
+	return mergeAttrs(poolDefinitionSharedDefaults(), map[string]attr.Value{
 		"restrict_by":         types.StringValue(CONFIG_POOL_RESTRICT_BY),
 		"pool_attribute_join": types.StringValue(CONFIG_POOL_ATTRIBUTE_JOIN),
 		// Let the default value be an empty list
@@ -62,7 +95,7 @@ func (o basicPoolDefinitionModel) defaultObject() map[string]attr.Value {
 		"use_vmotion":    types.Int64Value(0),
 		"parent_pool_id": types.Int64Value(0),
 		"attributes":     types.ListNull(types.ObjectType{AttrTypes: basicAttributesModel{}.attrTypes()}),
-	}
+	})
 }
 
 // poolProvisionModel maps filtering schema data
@@ -79,6 +112,7 @@ type basicProvisionModel struct {
 	Provision_url                types.String `tfsdk:"provision_url"`
 	Provision_limits_enforce     types.Int64  `tfsdk:"provision_limits_enforce"`
 	Mark_deletable               types.Int64  `tfsdk:"mark_deletable"`
+	Time_limits                  types.List   `tfsdk:"time_limits"`
 }
 
 // attrTypes - return attribute types for this model
@@ -96,6 +130,7 @@ func (o basicProvisionModel) attrTypes() map[string]attr.Type {
 		"provision_url":                types.StringType,
 		"provision_limits_enforce":     types.Int64Type,
 		"mark_deletable":               types.Int64Type,
+		"time_limits":                  types.ListType{ElemType: types.ObjectType{AttrTypes: poolTimeLimitModel{}.attrTypes()}},
 	}
 }
 
@@ -114,6 +149,7 @@ func (o basicProvisionModel) defaultObject() map[string]attr.Value {
 		"provision_url":                types.StringValue(""),
 		"provision_limits_enforce":     types.Int64Value(CONFIG_POOL_PROVISION_LIMITS_ENFORCE),
 		"mark_deletable":               types.Int64Value(CONFIG_POOL_MARK_DELETABLE),
+		"time_limits":                  types.ListNull(types.ObjectType{AttrTypes: poolTimeLimitModel{}.attrTypes()}),
 	}
 }
 
@@ -151,6 +187,7 @@ func (o *basicPoolResourceModel) Read(ctx context.Context, client leostream.Clie
 			"Unable to read pool configuration",
 			err.Error(),
 		)
+		return
 	}
 
 	// Map pool config to state
@@ -159,8 +196,15 @@ func (o *basicPoolResourceModel) Read(ctx context.Context, client leostream.Clie
 	o.Notes = types.StringValue(poolConfig.Notes)
 	o.Running_desktops_threshold = types.Int64Value(poolConfig.Running_desktops_threshold)
 
+	// Keep the prior values, the optional-only attributes are only read back when they were set
+	var priorPoolDefinition basicPoolDefinitionModel
+	objectAs(ctx, o.Pool_definition, &priorPoolDefinition, diags)
+	var priorProvision basicProvisionModel
+	objectAs(ctx, o.Provision, &priorProvision, diags)
+
 	// Map pool definition to state
 	var statePoolDefinition basicPoolDefinitionModel
+	statePoolDefinition.setShared(priorPoolDefinition.shared().fromClient(ctx, poolConfig.Pool_definition, diags))
 	statePoolDefinition.Restrict_by = types.StringValue(poolConfig.Pool_definition.Restrict_by)
 	statePoolDefinition.Pool_attribute_join = types.StringValue(poolConfig.Pool_definition.Pool_attribute_join)
 	statePoolDefinition.Server_ids, *diags = types.ListValueFrom(ctx, types.Int64Type, poolConfig.Pool_definition.Server_ids)
@@ -203,9 +247,13 @@ func (o *basicPoolResourceModel) Read(ctx context.Context, client leostream.Clie
 	stateProvision.Provision_url = types.StringValue(poolConfig.Provision.Provision_url)
 	stateProvision.Provision_limits_enforce = types.Int64Value(poolConfig.Provision.Provision_limits_enforce)
 	stateProvision.Mark_deletable = types.Int64Value(poolConfig.Provision.Mark_deletable)
+	stateProvision.Time_limits = timeLimitsFromClient(ctx, priorProvision.Time_limits, poolConfig.Provision.Time_limits, diags)
 
 	// Add provision to pool model
 	o.Provision, _ = types.ObjectValueFrom(ctx, basicProvisionModel{}.attrTypes(), &stateProvision)
+
+	// Handle pool domain attribute
+	o.Pool_domain = poolDomainFromClient(ctx, o.Pool_domain, poolConfig.Pool_domain, diags)
 
 }
 
@@ -308,6 +356,9 @@ func (r *basicPoolResource) CreateNested(ctx context.Context, plan *basicPoolRes
 	// Assign the attributesConfig to the poolDefinitionConfig.Attributes
 	poolDefinitionConfig.Attributes = attributesConfig
 
+	// Populate the pool definition attributes shared by all pool types
+	planPoolDefinition.shared().toClient(ctx, &poolDefinitionConfig, diags)
+
 	// Assign the pool definition config to the pool config
 	poolConfig.Pool_definition = &poolDefinitionConfig
 
@@ -333,8 +384,14 @@ func (r *basicPoolResource) CreateNested(ctx context.Context, plan *basicPoolRes
 	provisionConfig.Provision_url = planProvision.Provision_url.ValueString()
 	provisionConfig.Provision_limits_enforce = planProvision.Provision_limits_enforce.ValueInt64()
 	provisionConfig.Mark_deletable = planProvision.Mark_deletable.ValueInt64()
+	provisionConfig.Time_limits = timeLimitsToClient(ctx, planProvision.Time_limits, diags)
 
 	poolConfig.Provision = &provisionConfig
+
+	poolConfig.Pool_domain = poolDomainToClient(ctx, plan.Pool_domain, diags)
+	if diags.HasError() {
+		return nil, *diags
+	}
 
 	// Create new pool
 	PoolsStored, err := r.client.CreatePool(poolConfig, nil)
@@ -426,6 +483,9 @@ func (r *basicPoolResource) UpdateNested(ctx context.Context, plan *basicPoolRes
 	// Assign the attributesConfig to the poolDefinitionConfig.Attributes
 	poolDefinitionConfig.Attributes = attributesConfig
 
+	// Populate the pool definition attributes shared by all pool types
+	planPoolDefinition.shared().toClient(ctx, &poolDefinitionConfig, diags)
+
 	// Assign the pool definition config to the pool config
 	poolConfig.Pool_definition = &poolDefinitionConfig
 
@@ -451,8 +511,14 @@ func (r *basicPoolResource) UpdateNested(ctx context.Context, plan *basicPoolRes
 	provisionConfig.Provision_url = planProvision.Provision_url.ValueString()
 	provisionConfig.Provision_limits_enforce = planProvision.Provision_limits_enforce.ValueInt64()
 	provisionConfig.Mark_deletable = planProvision.Mark_deletable.ValueInt64()
+	provisionConfig.Time_limits = timeLimitsToClient(ctx, planProvision.Time_limits, diags)
 
 	poolConfig.Provision = &provisionConfig
+
+	poolConfig.Pool_domain = poolDomainToClient(ctx, plan.Pool_domain, diags)
+	if diags.HasError() {
+		return nil
+	}
 
 	tflog.Info(ctx, "Performing Update via pool common")
 

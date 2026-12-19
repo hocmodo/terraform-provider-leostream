@@ -22,6 +22,7 @@ type awsPoolResourceModel struct {
 	Running_desktops_threshold types.Int64  `tfsdk:"running_desktops_threshold"`
 	Pool_definition            types.Object `tfsdk:"pool_definition"`
 	Provision                  types.Object `tfsdk:"provision"`
+	Pool_domain                types.Object `tfsdk:"pool_domain"`
 	Pool_stats                 types.Object `tfsdk:"pool_stats"`
 	Log                        types.Object `tfsdk:"log"`
 }
@@ -35,11 +36,43 @@ type awsPoolDefinitionModel struct {
 	Use_vmotion         types.Int64  `tfsdk:"use_vmotion"`
 	Parent_pool_id      types.Int64  `tfsdk:"parent_pool_id"`
 	Attributes          types.List   `tfsdk:"attributes"`
+
+	Vm_tags                 types.List   `tfsdk:"vm_tags"`
+	Vm_tags_join            types.String `tfsdk:"vm_tags_join"`
+	Adhoc_vms               types.List   `tfsdk:"adhoc_vms"`
+	Adhoc_vc_hosts          types.List   `tfsdk:"adhoc_vc_hosts"`
+	Adhoc_vc_clusters       types.List   `tfsdk:"adhoc_vc_clusters"`
+	Adhoc_vc_resource_pools types.List   `tfsdk:"adhoc_vc_resource_pools"`
+	Vm_server_distribution  types.Int64  `tfsdk:"vm_server_distribution"`
+}
+
+// shared - return the attributes shared by all pool types
+func (o awsPoolDefinitionModel) shared() poolDefinitionSharedModel {
+	return poolDefinitionSharedModel{
+		Vm_tags:                 o.Vm_tags,
+		Vm_tags_join:            o.Vm_tags_join,
+		Adhoc_vms:               o.Adhoc_vms,
+		Adhoc_vc_hosts:          o.Adhoc_vc_hosts,
+		Adhoc_vc_clusters:       o.Adhoc_vc_clusters,
+		Adhoc_vc_resource_pools: o.Adhoc_vc_resource_pools,
+		Vm_server_distribution:  o.Vm_server_distribution,
+	}
+}
+
+// setShared - set the attributes shared by all pool types
+func (o *awsPoolDefinitionModel) setShared(s poolDefinitionSharedModel) {
+	o.Vm_tags = s.Vm_tags
+	o.Vm_tags_join = s.Vm_tags_join
+	o.Adhoc_vms = s.Adhoc_vms
+	o.Adhoc_vc_hosts = s.Adhoc_vc_hosts
+	o.Adhoc_vc_clusters = s.Adhoc_vc_clusters
+	o.Adhoc_vc_resource_pools = s.Adhoc_vc_resource_pools
+	o.Vm_server_distribution = s.Vm_server_distribution
 }
 
 // attrTypes - return attribute types for this model
 func (o awsPoolDefinitionModel) attrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
+	return mergeAttrs(poolDefinitionSharedAttrTypes(), map[string]attr.Type{
 		"restrict_by":         types.StringType,
 		"pool_attribute_join": types.StringType,
 		"server_ids":          types.ListType{ElemType: types.Int64Type},
@@ -47,14 +80,14 @@ func (o awsPoolDefinitionModel) attrTypes() map[string]attr.Type {
 		"use_vmotion":         types.Int64Type,
 		"parent_pool_id":      types.Int64Type,
 		"attributes":          types.ListType{ElemType: types.ObjectType{AttrTypes: awsAttributesModel{}.attrTypes()}},
-	}
+	})
 }
 
 // defaultObject - return default object for this model
 func (o awsPoolDefinitionModel) defaultObject() map[string]attr.Value {
 	bootstrap_serverids := convertToAttrInt64(CONFIG_POOL_SERVERIDS)
 
-	return map[string]attr.Value{
+	return mergeAttrs(poolDefinitionSharedDefaults(), map[string]attr.Value{
 		"restrict_by":         types.StringValue(CONFIG_POOL_RESTRICT_BY),
 		"pool_attribute_join": types.StringValue(CONFIG_POOL_ATTRIBUTE_JOIN),
 		// Let the default value be an empty list
@@ -63,7 +96,7 @@ func (o awsPoolDefinitionModel) defaultObject() map[string]attr.Value {
 		"use_vmotion":    types.Int64Value(0),
 		"parent_pool_id": types.Int64Value(0),
 		"attributes":     types.ListNull(types.ObjectType{AttrTypes: awsAttributesModel{}.attrTypes()}),
-	}
+	})
 }
 
 // poolProvisionModel maps filtering schema data
@@ -80,6 +113,7 @@ type awsProvisionModel struct {
 	Provision_url                types.String `tfsdk:"provision_url"`
 	Provision_limits_enforce     types.Int64  `tfsdk:"provision_limits_enforce"`
 	Mark_deletable               types.Int64  `tfsdk:"mark_deletable"`
+	Time_limits                  types.List   `tfsdk:"time_limits"`
 	Center                       types.Object `tfsdk:"center"`
 }
 
@@ -98,6 +132,7 @@ func (o awsProvisionModel) attrTypes() map[string]attr.Type {
 		"provision_url":                types.StringType,
 		"provision_limits_enforce":     types.Int64Type,
 		"mark_deletable":               types.Int64Type,
+		"time_limits":                  types.ListType{ElemType: types.ObjectType{AttrTypes: poolTimeLimitModel{}.attrTypes()}},
 		"center":                       types.ObjectType{AttrTypes: awsCenterModel{}.attrTypes()},
 	}
 }
@@ -117,6 +152,7 @@ func (o awsProvisionModel) defaultObject() map[string]attr.Value {
 		"provision_url":                types.StringValue(""),
 		"provision_limits_enforce":     types.Int64Value(CONFIG_POOL_PROVISION_LIMITS_ENFORCE),
 		"mark_deletable":               types.Int64Value(CONFIG_POOL_MARK_DELETABLE),
+		"time_limits":                  types.ListNull(types.ObjectType{AttrTypes: poolTimeLimitModel{}.attrTypes()}),
 		"center":                       types.ObjectValueMust(awsCenterModel{}.attrTypes(), awsCenterModel{}.defaultObject()),
 	}
 }
@@ -137,6 +173,8 @@ type awsCenterModel struct {
 	Aws_mi_tenancy                 types.String `tfsdk:"aws_mi_tenancy"`
 	Aws_deploy_mode                types.String `tfsdk:"aws_deploy_mode"`
 	Aws_mi_size                    types.String `tfsdk:"aws_mi_size"`
+	Aws_t2_unlimited               types.Int64  `tfsdk:"aws_t2_unlimited"`
+	Provisioning_actions           types.List   `tfsdk:"provisioning_actions"`
 }
 
 // attrTypes - return attribute types for this model
@@ -156,6 +194,8 @@ func (o awsCenterModel) attrTypes() map[string]attr.Type {
 		"aws_mi_tenancy":                 types.StringType,
 		"aws_deploy_mode":                types.StringType,
 		"aws_mi_size":                    types.StringType,
+		"aws_t2_unlimited":               types.Int64Type,
+		"provisioning_actions":           types.ListType{ElemType: types.ObjectType{AttrTypes: provisioningActionModel{}.attrTypes()}},
 	}
 }
 
@@ -176,6 +216,8 @@ func (o awsCenterModel) defaultObject() map[string]attr.Value {
 		"aws_mi_tenancy":                 types.StringValue(""),
 		"aws_deploy_mode":                types.StringValue(""),
 		"aws_mi_size":                    types.StringValue(""),
+		"aws_t2_unlimited":               types.Int64Null(),
+		"provisioning_actions":           types.ListNull(types.ObjectType{AttrTypes: provisioningActionModel{}.attrTypes()}),
 	}
 }
 
@@ -286,8 +328,15 @@ func (o *awsPoolResourceModel) Read(ctx context.Context, client leostream.Client
 	o.Notes = types.StringValue(poolConfig.Notes)
 	o.Running_desktops_threshold = types.Int64Value(poolConfig.Running_desktops_threshold)
 
+	// Keep the prior values, the optional-only attributes are only read back when they were set
+	var priorPoolDefinition awsPoolDefinitionModel
+	objectAs(ctx, o.Pool_definition, &priorPoolDefinition, diags)
+	var priorProvision awsProvisionModel
+	objectAs(ctx, o.Provision, &priorProvision, diags)
+
 	// Map pool definition to state
 	var statePoolDefinition awsPoolDefinitionModel
+	statePoolDefinition.setShared(priorPoolDefinition.shared().fromClient(ctx, poolConfig.Pool_definition, diags))
 	statePoolDefinition.Restrict_by = types.StringValue(poolConfig.Pool_definition.Restrict_by)
 	statePoolDefinition.Pool_attribute_join = types.StringValue(poolConfig.Pool_definition.Pool_attribute_join)
 	statePoolDefinition.Server_ids, *diags = types.ListValueFrom(ctx, types.Int64Type, poolConfig.Pool_definition.Server_ids)
@@ -330,6 +379,7 @@ func (o *awsPoolResourceModel) Read(ctx context.Context, client leostream.Client
 	stateProvision.Provision_url = types.StringValue(poolConfig.Provision.Provision_url)
 	stateProvision.Provision_limits_enforce = types.Int64Value(poolConfig.Provision.Provision_limits_enforce)
 	stateProvision.Mark_deletable = types.Int64Value(poolConfig.Provision.Mark_deletable)
+	stateProvision.Time_limits = timeLimitsFromClient(ctx, priorProvision.Time_limits, poolConfig.Provision.Time_limits, diags)
 
 	// if poolConfig.Provision.Center is not null, then unpack the center attributes
 	if poolConfig.Provision.Center != nil {
@@ -350,6 +400,11 @@ func (o *awsPoolResourceModel) Read(ctx context.Context, client leostream.Client
 		stateCenter.Aws_deploy_mode = types.StringValue(poolConfig.Provision.Center.Aws_deploy_mode)
 		stateCenter.Aws_mi_size = types.StringValue(poolConfig.Provision.Center.Aws_mi_size)
 
+		var priorCenter awsCenterModel
+		objectAs(ctx, priorProvision.Center, &priorCenter, diags)
+		stateCenter.Aws_t2_unlimited = int64IfSet(priorCenter.Aws_t2_unlimited, poolConfig.Provision.Center.Aws_t2_unlimited)
+		stateCenter.Provisioning_actions = provisioningActionsFromClient(ctx, priorCenter.Provisioning_actions, poolConfig.Provision.Center.Provisioning_actions, diags)
+
 		// Add center to provision model
 		stateProvision.Center, _ = types.ObjectValueFrom(ctx, awsCenterModel{}.attrTypes(), &stateCenter)
 
@@ -357,6 +412,9 @@ func (o *awsPoolResourceModel) Read(ctx context.Context, client leostream.Client
 
 	// Add provision to pool model
 	o.Provision, _ = types.ObjectValueFrom(ctx, awsProvisionModel{}.attrTypes(), &stateProvision)
+
+	// Handle pool domain attribute
+	o.Pool_domain = poolDomainFromClient(ctx, o.Pool_domain, poolConfig.Pool_domain, diags)
 
 	// Handle pool_stats attribute
 	if poolConfig.PoolStats != nil {
@@ -490,6 +548,9 @@ func (r *awsPoolResource) CreateNested(ctx context.Context, plan *awsPoolResourc
 	// Assign the attributesConfig to the poolDefinitionConfig.Attributes
 	poolDefinitionConfig.Attributes = attributesConfig
 
+	// Populate the pool definition attributes shared by all pool types
+	planPoolDefinition.shared().toClient(ctx, &poolDefinitionConfig, diags)
+
 	// Assign the pool definition config to the pool config
 	poolConfig.Pool_definition = &poolDefinitionConfig
 
@@ -515,6 +576,7 @@ func (r *awsPoolResource) CreateNested(ctx context.Context, plan *awsPoolResourc
 	provisionConfig.Provision_url = planProvision.Provision_url.ValueString()
 	provisionConfig.Provision_limits_enforce = planProvision.Provision_limits_enforce.ValueInt64()
 	provisionConfig.Mark_deletable = planProvision.Mark_deletable.ValueInt64()
+	provisionConfig.Time_limits = timeLimitsToClient(ctx, planProvision.Time_limits, diags)
 
 	// Object for storing plan data for the center object in the provision object of the pool config
 	var centerConfig leostream.PoolAwsCenter
@@ -538,10 +600,17 @@ func (r *awsPoolResource) CreateNested(ctx context.Context, plan *awsPoolResourc
 	centerConfig.Aws_mi_tenancy = planCenter.Aws_mi_tenancy.ValueString()
 	centerConfig.Aws_deploy_mode = planCenter.Aws_deploy_mode.ValueString()
 	centerConfig.Aws_mi_size = planCenter.Aws_mi_size.ValueString()
+	centerConfig.Aws_t2_unlimited = planCenter.Aws_t2_unlimited.ValueInt64()
+	centerConfig.Provisioning_actions = provisioningActionsToClient(ctx, planCenter.Provisioning_actions, diags)
 
 	provisionConfig.Center = &centerConfig
 
 	poolConfig.Provision = &provisionConfig
+
+	poolConfig.Pool_domain = poolDomainToClient(ctx, plan.Pool_domain, diags)
+	if diags.HasError() {
+		return nil
+	}
 
 	// Handle log attribute if provided
 	if !plan.Log.IsNull() && !plan.Log.IsUnknown() {
@@ -677,6 +746,9 @@ func (r *awsPoolResource) UpdateNested(ctx context.Context, plan *awsPoolResourc
 	// Assign the attributesConfig to the poolDefinitionConfig.Attributes
 	poolDefinitionConfig.Attributes = attributesConfig
 
+	// Populate the pool definition attributes shared by all pool types
+	planPoolDefinition.shared().toClient(ctx, &poolDefinitionConfig, diags)
+
 	// Assign the pool definition config to the pool config
 	poolConfig.Pool_definition = &poolDefinitionConfig
 
@@ -702,6 +774,7 @@ func (r *awsPoolResource) UpdateNested(ctx context.Context, plan *awsPoolResourc
 	provisionConfig.Provision_url = planProvision.Provision_url.ValueString()
 	provisionConfig.Provision_limits_enforce = planProvision.Provision_limits_enforce.ValueInt64()
 	provisionConfig.Mark_deletable = planProvision.Mark_deletable.ValueInt64()
+	provisionConfig.Time_limits = timeLimitsToClient(ctx, planProvision.Time_limits, diags)
 
 	// unpack nested attributes from plan for the center object in provision object in the pool config
 	var centerConfig leostream.PoolAwsCenter
@@ -725,10 +798,17 @@ func (r *awsPoolResource) UpdateNested(ctx context.Context, plan *awsPoolResourc
 	centerConfig.Aws_mi_tenancy = planCenter.Aws_mi_tenancy.ValueString()
 	centerConfig.Aws_deploy_mode = planCenter.Aws_deploy_mode.ValueString()
 	centerConfig.Aws_mi_size = planCenter.Aws_mi_size.ValueString()
+	centerConfig.Aws_t2_unlimited = planCenter.Aws_t2_unlimited.ValueInt64()
+	centerConfig.Provisioning_actions = provisioningActionsToClient(ctx, planCenter.Provisioning_actions, diags)
 
 	provisionConfig.Center = &centerConfig
 
 	poolConfig.Provision = &provisionConfig
+
+	poolConfig.Pool_domain = poolDomainToClient(ctx, plan.Pool_domain, diags)
+	if diags.HasError() {
+		return nil
+	}
 
 	// Handle log attribute if provided
 	if !plan.Log.IsNull() && !plan.Log.IsUnknown() {

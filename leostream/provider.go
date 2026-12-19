@@ -204,6 +204,7 @@ func (p *leostreamProvider) Resources(_ context.Context) []func() resource.Resou
 		NewCenterResource,
 		NewpoolAssignmentResource,
 		NewGatewayClusterResource,
+		NewPolicyResource,
 	}
 }
 
